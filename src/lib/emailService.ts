@@ -1,9 +1,5 @@
 import { jsPDF } from 'jspdf';
-import { Resend } from 'resend';
 import { VendorData } from '../types';
-
-// Initialize Resend with API key from environment
-const resend = new Resend(import.meta.env.VITE_RESEND_API_KEY);
 
 // Admin email configuration
 const ADMIN_EMAIL = import.meta.env.VITE_ADMIN_EMAIL || 'info@9qcafricatradeplatform.com';
@@ -182,16 +178,27 @@ export function generateVendorPDF(data: VendorData): Uint8Array {
  */
 export async function sendVendorEmail(data: VendorData): Promise<EmailResult> {
   try {
-    // Validate required environment variables
-    if (!import.meta.env.VITE_RESEND_API_KEY) {
-      throw new Error('VITE_RESEND_API_KEY environment variable is required');
-    }
-
     // Generate PDF
     const pdfBuffer = generateVendorPDF(data);
     
     // Convert Uint8Array to base64 for email attachment
-    const base64Pdf = btoa(String.fromCharCode(...pdfBuffer));
+    // Create a Blob from the Uint8Array and convert to base64
+    const blob = new Blob([pdfBuffer], { type: 'application/pdf' });
+    const base64Pdf = await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = reader.result as string;
+        // Remove the data URL prefix (data:application/pdf;base64,)
+        const base64 = result.split(',')[1];
+        resolve(base64);
+      };
+      reader.readAsDataURL(blob);
+    });
+    
+    // Debug: Check if base64 content is valid
+    console.log('PDF buffer length:', pdfBuffer.length);
+    console.log('Base64 length:', base64Pdf.length);
+    console.log('Base64 preview:', base64Pdf.substring(0, 50) + '...');
     
     // Prepare email content
     const emailSubject = `New Vendor Application - ${data.company || 'Unknown Company'}`;
@@ -230,28 +237,39 @@ export async function sendVendorEmail(data: VendorData): Promise<EmailResult> {
       </div>
     `;
 
-    // Send email with PDF attachment
-    const result = await resend.emails.send({
-      from: FROM_EMAIL,
-      to: [ADMIN_EMAIL],
-      subject: emailSubject,
-      html: emailBody,
-      attachments: [
-        {
-          filename: `vendor-application-${data.company?.replace(/[^a-zA-Z0-9]/g, '-') || 'unknown'}-${Date.now()}.pdf`,
-          content: base64Pdf,
-        },
-      ],
+    // Send email via Resend API proxy
+    const response = await fetch('/api/resend/emails', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${import.meta.env.VITE_RESEND_API_KEY}`,
+      },
+      body: JSON.stringify({
+        from: FROM_EMAIL,
+        to: [ADMIN_EMAIL],
+        subject: emailSubject,
+        html: emailBody,
+        attachments: [
+          {
+            filename: `vendor-application-${data.company?.replace(/[^a-zA-Z0-9]/g, '-') || 'unknown'}-${Date.now()}.pdf`,
+            content: base64Pdf,
+            content_type: 'application/pdf',
+          },
+        ],
+      }),
     });
 
-    if (result.error) {
-      throw new Error(result.error.message || 'Failed to send email');
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({ message: 'Unknown error' }));
+      throw new Error(errorData.message || `HTTP ${response.status}: ${response.statusText}`);
     }
+
+    const result = await response.json();
 
     return {
       success: true,
       message: 'Vendor application sent successfully to admin',
-      emailId: result.data?.id,
+      emailId: result?.id,
     };
   } catch (error) {
     console.error('Email sending error:', error);
