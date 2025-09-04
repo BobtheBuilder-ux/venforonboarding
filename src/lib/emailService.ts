@@ -2,7 +2,7 @@ import { jsPDF } from 'jspdf';
 import { VendorData } from '../types';
 
 // Admin email configuration
-const ADMIN_EMAIL = import.meta.env.VITE_ADMIN_EMAIL || 'info@9qcafricatradeplatform.com';
+const ADMIN_EMAIL = import.meta.env.VITE_ADMIN_EMAIL || 'fintrade@9qcfintrade.com';
 const FROM_EMAIL = import.meta.env.VITE_FROM_EMAIL || 'fintrade@9qcfintrade.com';
 
 interface EmailResult {
